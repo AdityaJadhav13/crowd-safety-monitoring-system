@@ -336,18 +336,95 @@ if __name__ == "__main__":
         
     else:
         # =====================================================================
-        # DEMO MODE: Default demo with synthetic video
+        # INTERACTIVE MODE: Video selection menu
         # =====================================================================
-        test_video = "/tmp/demo_crowd.mp4"
+        import os
+        import glob
         
-        if not create_test_video(test_video):
-            print("Error: Cannot create demo video")
-            sys.exit(1)
+        def clear_screen():
+            os.system('clear' if os.name != 'nt' else 'cls')
         
-        system = PublicSafetyMonitoringSystem(
-            video_path=test_video,
-            output_log="/tmp/demo_alerts.log",
-            json_output="/tmp/demo_alerts.json",
-            mode=OutputMode.DEMO
-        )
-        system.run()
+        def print_header():
+            print()
+            print("=" * 60)
+            print("  CROWD SAFETY MONITORING SYSTEM")
+            print("=" * 60)
+            print()
+        
+        def get_video_files():
+            video_extensions = ['*.mp4', '*.mov', '*.avi', '*.mkv']
+            videos = []
+            for ext in video_extensions:
+                videos.extend(glob.glob(f"videos/{ext}"))
+            return sorted(videos)
+        
+        def print_menu(videos):
+            print("  Available Videos:")
+            print("  " + "-" * 40)
+            for i, video in enumerate(videos, 1):
+                size_mb = os.path.getsize(video) / (1024 * 1024)
+                name = os.path.basename(video)
+                print(f"    [{i}] {name:<28} ({size_mb:.1f} MB)")
+            print()
+            print(f"    [T] Run Test Mode")
+            print(f"    [Q] Quit")
+            print("  " + "-" * 40)
+        
+        # Interactive loop
+        while True:
+            clear_screen()
+            print_header()
+            
+            videos = get_video_files()
+            
+            if not videos:
+                print("  ⚠️  No video files found in 'videos/' directory!")
+                print()
+                print("  Add video files (.mp4, .mov, .avi) to the 'videos/' folder.")
+                print()
+                try:
+                    input("  Press Enter to refresh or Ctrl+C to exit...")
+                except (KeyboardInterrupt, EOFError):
+                    print("\n\n  Goodbye!\n")
+                    break
+                continue
+            
+            print_menu(videos)
+            
+            try:
+                choice = input("\n  Select option: ").strip().upper()
+            except (KeyboardInterrupt, EOFError):
+                print("\n\n  Goodbye!\n")
+                break
+            
+            if choice == 'Q':
+                print("\n  Goodbye!\n")
+                break
+            elif choice == 'T':
+                clear_screen()
+                # Run test mode
+                os.system('./.venv/bin/python main.py --test')
+                print()
+                input("  Press Enter to continue...")
+            elif choice.isdigit():
+                idx = int(choice) - 1
+                if 0 <= idx < len(videos):
+                    clear_screen()
+                    try:
+                        system = PublicSafetyMonitoringSystem(
+                            video_path=videos[idx],
+                            output_log="outputs/alerts.log",
+                            json_output="outputs/alerts.json",
+                            mode=OutputMode.DEMO
+                        )
+                        system.run()
+                    except KeyboardInterrupt:
+                        print("\n\n  ⚠️  Processing stopped.\n")
+                    print()
+                    input("  Press Enter to continue...")
+                else:
+                    print(f"\n  ⚠️  Invalid selection. Choose 1-{len(videos)}.")
+                    input("  Press Enter to continue...")
+            else:
+                print("\n  ⚠️  Invalid input.")
+                input("  Press Enter to continue...")

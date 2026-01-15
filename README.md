@@ -392,48 +392,89 @@ These limitations are **explicit and acceptable** for phased deployment.
 ## 16. Project Structure
 
 ```
-Crowd Safety Monitoring System/
+crowd-safety-monitoring-system/
 │
-├── main.py                          # Main entry point
-├── utils.py                         # Utility classes
-├── config.py                        # Configuration
-├── terminal_logger.py               # Terminal output standard
-├── requirements.txt                 # Dependencies
+├── main.py                     # Entry point (interactive mode + CLI)
+├── utils.py                    # VideoReader, FramePreprocessor, RiskClassifier, AlertLogger
+├── config.py                   # Configuration constants
+├── terminal_logger.py          # Safety-critical terminal output standard
+├── requirements.txt            # Python dependencies
+├── README.md                   # Project documentation
 │
-├── core/                            # Core detection modules
-│   ├── optical_flow.py              # Farneback optical flow
-│   ├── crowd_motion.py              # Motion analysis
-│   ├── crowd_density.py             # Density estimation (MOG2)
-│   └── anomaly_detection.py         # Temporal anomaly detection
+├── core/                       # Core detection modules
+│   ├── __init__.py
+│   ├── optical_flow.py         # Farneback dense optical flow
+│   ├── crowd_motion.py         # Motion magnitude & direction analysis
+│   ├── crowd_density.py        # MOG2 background subtraction
+│   └── anomaly_detection.py    # Temporal baseline & anomaly detection
 │
-├── addons/                          # Enhancement modules (ADD-ONs 1-9)
-│   ├── motion_texture.py            # ADD-ON 1: Spatial Disorder
-│   ├── direction_dominance.py       # ADD-ON 2: Direction Analysis
-│   ├── sustained_condition.py       # ADD-ON 3: Persistence Tracking
-│   ├── multi_metric_agreement.py    # ADD-ON 4: Cross-validation
-│   ├── historical_percentile.py     # ADD-ON 5: Statistical Thresholds
-│   ├── zonal_risk.py                # ADD-ON 6: Geographic Zones
-│   ├── sudden_reversal.py           # ADD-ON 7: Panic Detection
-│   ├── rolling_baseline.py          # ADD-ON 8: Adaptive Learning
-│   └── performance_metrics.py       # ADD-ON 9: Explainability
+├── addons/                     # Enhancement modules (ADD-ONs 1-9)
+│   ├── __init__.py
+│   ├── motion_texture.py       # ADD-ON 1: Spatial disorder detection
+│   ├── direction_dominance.py  # ADD-ON 2: Movement direction analysis
+│   ├── sustained_condition.py  # ADD-ON 3: Persistence tracking
+│   ├── multi_metric_agreement.py # ADD-ON 4: Cross-validation
+│   ├── historical_percentile.py  # ADD-ON 5: Statistical thresholds
+│   ├── zonal_risk.py           # ADD-ON 6: Geographic zone analysis
+│   ├── sudden_reversal.py      # ADD-ON 7: Panic/stampede detection
+│   ├── rolling_baseline.py     # ADD-ON 8: Adaptive baseline learning
+│   └── performance_metrics.py  # ADD-ON 9: Explainability & metrics
 │
-├── tests/                     # Unit and integration tests
-├── docs/                      # Documentation
-└── outputs/                   # Generated results (gitignored)
+├── tests/                      # Test suite
+│   ├── __init__.py
+│   ├── test_imports.py         # Module import verification
+│   └── test_*.py               # Integration tests
+│
+├── docs/                       # Documentation
+│   └── addons/                 # ADD-ON documentation
+│
+├── videos/                     # Demo videos (gitignored)
+│   └── README.md               # Video placement instructions
+│
+└── outputs/                    # Generated logs (gitignored)
+    └── .gitkeep
 ```
 
 ---
 
-## 17. Project Status
+## 17. Quick Start
 
-|                       Requirement            |    Status              |
-|----------------------------------------------|------------------------|
-| All core requirements of Problem Statement 1 | ✓ Implemented          |
-| All 9 ADD-ONs                                | ✓ Completed and tested |
-| Console-based alerting                       | ✓ As required          |
-| Explainability and ethics                    | ✓ Verified             |
+```bash
+# Clone repository
+git clone https://github.com/YOUR_USERNAME/crowd-safety-monitoring-system.git
+cd crowd-safety-monitoring-system
 
-**Status: ✓ Complete and Ready for Hack It Out 2.0 Submission**
+# Create virtual environment
+python -m venv .venv
+source .venv/bin/activate  # macOS/Linux
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Run interactive mode (select video from menu)
+python main.py
+
+# Or run with specific video
+python main.py videos/your_video.mp4
+
+# Run system tests
+python main.py --test
+```
+
+---
+
+## 18. Project Status
+
+| Requirement | Status |
+|-------------|--------|
+| Core detection pipeline | ✅ Complete |
+| All 9 ADD-ON modules | ✅ Complete |
+| Console-based alerting | ✅ Complete |
+| Interactive video selection | ✅ Complete |
+| Explainability & ethics | ✅ Verified |
+| Test suite | ✅ All passing |
+
+**Status: ✅ Complete and Ready for Hack It Out 2.0 Submission**
 
 ---
 
@@ -441,13 +482,11 @@ Crowd Safety Monitoring System/
 
 This project was built strictly according to the **Hack It Out 2.0 Problem Statement 1**, with emphasis on:
 
-- **Algorithmic thinking**
-- **Ethical AI implementation**
-- **Explainable decision logic**
-- **Real-world deployability**
-
-The real-world contexts discussed are research-driven validation scenarios, not claims of authority or deployment.
+- **Algorithmic thinking** — No black-box ML, fully deterministic rules
+- **Ethical AI implementation** — No face recognition, no individual tracking
+- **Explainable decision logic** — Every alert includes reasoning
+- **Real-world deployability** — Tested with actual crowd footage
 
 ---
 
-**TERMINAL LOGGING VERIFIED — PRODUCTION READY**
+**Built for Hack It Out 2.0 by TCSC**
