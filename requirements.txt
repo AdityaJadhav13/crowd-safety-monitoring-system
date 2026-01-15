@@ -1,0 +1,13 @@
+# Crowd Safety Monitoring System - Requirements
+# ==============================================
+# Core dependencies for real-time crowd monitoring
+
+# Computer Vision
+opencv-python>=4.5.0
+numpy>=1.19.0
+
+# Testing
+pytest>=7.0.0
+
+# Optional: Performance tracking (ADD-ON 9)
+# psutil>=5.8.0  # Uncomment for memory tracking
