@@ -97,14 +97,19 @@ class FramePreprocessor:
     Converts to grayscale and applies Gaussian blur for noise reduction.
     """
     
-    def __init__(self, blur_kernel: int = 5):
+    def __init__(self, blur_kernel: int = 5, target_width: int = None, fast_mode: bool = False):
         """
         Initialize preprocessor.
         
         Args:
             blur_kernel: Size of Gaussian blur kernel (odd number)
+            target_width: Target width for resizing (None = no resize)
+            fast_mode: If True, use reduced resolution (320px) for faster processing
         """
         self.blur_kernel = blur_kernel
+        self.fast_mode = fast_mode
+        # Fast mode uses 320px width, normal mode uses original or specified width
+        self.target_width = 320 if fast_mode else target_width
     
     def preprocess(self, frame_bgr: np.ndarray) -> np.ndarray:
         """
@@ -114,8 +119,15 @@ class FramePreprocessor:
             frame_bgr: BGR frame from OpenCV
         
         Returns:
-            Grayscale frame as float32 [0, 1]
+            Grayscale frame as uint8 [0, 255] (required by Farneback optical flow)
         """
+        # Resize first for faster processing (if target_width is set)
+        if self.target_width is not None:
+            h, w = frame_bgr.shape[:2]
+            scale = self.target_width / w
+            new_h = int(h * scale)
+            frame_bgr = cv2.resize(frame_bgr, (self.target_width, new_h))
+        
         # Convert to grayscale
         gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
         
@@ -123,8 +135,8 @@ class FramePreprocessor:
         if self.blur_kernel > 1:
             gray = cv2.GaussianBlur(gray, (self.blur_kernel, self.blur_kernel), 0)
         
-        # Convert to float32 [0, 1]
-        return gray.astype(np.float32) / 255.0
+        # Return as uint8 (Farneback optical flow requires uint8 input)
+        return gray
 
 
 @dataclass
@@ -239,6 +251,10 @@ class AlertLogger:
     Alert logging for crowd monitoring.
     
     Logs ONLY crowd-level information. NO individual data.
+    
+    Day-1 Hackathon Format:
+    - Each alert includes structured reasoning
+    - Time, Risk Score, Risk Level, Primary Cause, Supporting Factors, Confidence
     """
     
     def __init__(self, log_file: str = "alerts.log", json_file: str = "alerts.json"):
@@ -257,6 +273,7 @@ class AlertLogger:
         self.alerts = []
         self.alert_counts = {"LOW": 0, "MEDIUM": 0, "HIGH": 0}
         self._start_time = datetime.now().isoformat()
+        self._decisions = []  # Store RiskDecision objects for structured output
         
         # Ensure output directory exists
         log_dir = os.path.dirname(log_file)
@@ -298,6 +315,52 @@ class AlertLogger:
                 f.write(f"[{assessment.timestamp_sec:.2f}s] Frame {assessment.frame_number}: "
                        f"{assessment.risk_level} - {assessment.explanation}\n")
     
+    def log_decision(self, decision):
+        """
+        Log a RiskDecision from the Risk Reasoning Engine.
+        
+        Uses the new structured format per Day-1 hackathon requirements.
+        Each alert includes: Time, Risk Score, Risk Level, Primary Cause,
+        Supporting Factors, Confidence.
+        """
+        level_str = decision.risk_level.value if hasattr(decision.risk_level, 'value') else str(decision.risk_level)
+        self.alert_counts[level_str] += 1
+        
+        if level_str in ["MEDIUM", "HIGH"]:
+            # Store structured decision
+            structured = decision.to_structured_output()
+            self._decisions.append(structured)
+            
+            # Also store in legacy format for compatibility
+            self.alerts.append({
+                "frame": decision.frame_number,
+                "timestamp": decision.timestamp_sec,
+                "time_formatted": decision.time_formatted,
+                "risk_level": level_str,
+                "risk_score": decision.risk_score,
+                "primary_cause": decision.primary_cause,
+                "supporting_factors": decision.supporting_factors,
+                "confidence": round(decision.confidence, 2),
+                "stability_note": decision.stability_note,
+                "suppression_applied": decision.suppression_applied,
+                "suppression_reason": decision.suppression_reason
+            })
+            
+            # Write structured output to text log
+            with open(self.log_file, "a") as f:
+                f.write("\n" + "=" * 60 + "\n")
+                f.write(f"Time: {decision.time_formatted}\n")
+                f.write(f"Risk Score: {decision.risk_score}\n")
+                f.write(f"Risk Level: {level_str}\n")
+                f.write(f"Primary Cause: {decision.primary_cause}\n")
+                f.write("Supporting Factors:\n")
+                for factor in decision.supporting_factors:
+                    f.write(f"  - {factor}\n")
+                f.write(f"Confidence: {decision.confidence:.2f}\n")
+                if decision.suppression_applied:
+                    f.write(f"Note: Suppression applied ({decision.suppression_reason})\n")
+                f.write("=" * 60 + "\n")
+    
     def summary(self) -> str:
         """Return summary of logged alerts."""
         return (f"\nAlert Summary:\n"
@@ -307,7 +370,7 @@ class AlertLogger:
                 f"  Total alerts logged: {len(self.alerts)}")
     
     def save_json(self):
-        """Save alerts to JSON file."""
+        """Save alerts to JSON file with structured reasoning format."""
         import json
         from datetime import datetime
         
@@ -320,7 +383,8 @@ class AlertLogger:
                 "total_high": self.alert_counts["HIGH"],
                 "alerts_logged": len(self.alerts)
             },
-            "alerts": self.alerts
+            "structured_decisions": self._decisions,  # New Day-1 format
+            "alerts": self.alerts  # Legacy format for compatibility
         }
         
         with open(self.json_file, "w") as f:

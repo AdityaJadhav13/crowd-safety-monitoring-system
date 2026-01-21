@@ -82,6 +82,7 @@ class SystemState:
     density_percent: float = 0.0
     risk_level: str = "LOW"
     frame_number: int = 0
+    risk_score: int = 0  # Day-1: Risk score (0-100)
 
 
 class TerminalLogger:
@@ -212,10 +213,12 @@ class TerminalLogger:
         # Color-code risk level
         risk_color = getattr(Colors, state.risk_level, Colors.RESET)
         
+        # Day-1: Include risk score in status output
         print(f"{Colors.STATUS}[STATUS]{Colors.RESET} "
               f"Time: {state.timestamp_sec:>6.1f}s | "
               f"FPS: {state.fps:>5.1f} | "
               f"Density: {state.density_percent:>3.0f}% | "
+              f"Score: {state.risk_score:>3} | "
               f"Risk: {risk_color}{state.risk_level}{Colors.RESET}")
     
     # =========================================================================
@@ -320,11 +323,14 @@ class TerminalLogger:
         cause: str,
         recommendation: str,
         frame_number: Optional[int] = None,
-        timestamp_sec: Optional[float] = None
+        timestamp_sec: Optional[float] = None,
+        risk_score: int = 0,
+        confidence: float = 0.0
     ):
         """
         Print alert for MEDIUM or HIGH risk.
         
+        Day-1 Format: Includes Risk Score and Confidence per hackathon requirements.
         Alerts are rare and actionable.
         Never printed for LOW risk.
         """
@@ -338,7 +344,8 @@ class TerminalLogger:
         
         print()
         print(f"{Colors.ALERT}[ALERT]{Colors.RESET} "
-              f"RISK: {risk_color}{Colors.BOLD}{risk_level}{Colors.RESET}")
+              f"RISK: {risk_color}{Colors.BOLD}{risk_level}{Colors.RESET} "
+              f"(Score: {risk_score}, Confidence: {confidence:.2f})")
         print(f"        Cause: {cause}")
         print(f"        Recommendation: {recommendation}")
         print()

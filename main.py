@@ -21,6 +21,7 @@ from core.optical_flow import OpticalFlowComputer
 from core.crowd_motion import CrowdMotionAnalyzer
 from core.crowd_density import CrowdDensityEstimator
 from core.anomaly_detection import TemporalAnomalyDetector
+from core.risk_reasoning import RiskReasoningEngine, RiskLevel
 from terminal_logger import (
     TerminalLogger, OutputMode, SystemState,
     get_logger, demo_mode, test_mode, silent_mode
@@ -54,7 +55,8 @@ class PublicSafetyMonitoringSystem:
         output_log: str = "public_safety_alerts.log",
         json_output: str = "public_safety_alerts.json",
         use_camera: bool = False,
-        mode: OutputMode = OutputMode.DEMO
+        mode: OutputMode = OutputMode.DEMO,
+        fast_mode: bool = False
     ):
         """
         Initialize the monitoring system.
@@ -65,7 +67,12 @@ class PublicSafetyMonitoringSystem:
             json_output: Path to JSON alert output
             use_camera: If True, treat video_path as camera index (0, 1, etc.)
             mode: Terminal output mode (DEMO, TEST, or SILENT)
+            fast_mode: If True, use optimized settings for faster processing
         """
+        # Fast mode settings
+        self.fast_mode = fast_mode
+        self.frame_skip = 3 if fast_mode else 1  # Process every Nth frame
+        
         # Initialize terminal logger
         self.logger = TerminalLogger(mode)
         
@@ -73,12 +80,14 @@ class PublicSafetyMonitoringSystem:
         self.reader = VideoReader(video_path, use_camera=use_camera)
         info = self.reader.get_info()
         
-        self.preprocessor = FramePreprocessor(blur_kernel=5)
-        self.flow_computer = OpticalFlowComputer()
+        # Pass fast_mode to components for optimized processing
+        self.preprocessor = FramePreprocessor(blur_kernel=5, fast_mode=fast_mode)
+        self.flow_computer = OpticalFlowComputer(fast_mode=fast_mode)
         self.motion_analyzer = CrowdMotionAnalyzer(flow_magnitude_threshold=0.5)
         self.density_estimator = CrowdDensityEstimator()
         self.anomaly_detector = TemporalAnomalyDetector(fps=info['fps'])
         self.risk_classifier = RiskClassifier()
+        self.risk_engine = RiskReasoningEngine(fps=info['fps'])  # Day-1: Risk Reasoning Engine
         self.alert_logger = AlertLogger(log_file=output_log, json_file=json_output)
         
         # State tracking
@@ -88,6 +97,11 @@ class PublicSafetyMonitoringSystem:
         self._start_time = None
         self._fps_window = []
         self._current_fps = info['fps']
+        self._frames_read = 0  # Total frames read (for frame skipping)
+        
+        # Reduced logging for fast mode
+        self._last_alert_time = -999.0  # Last time an alert was logged
+        self._min_alert_interval = 2.0 if fast_mode else 0.0  # Min seconds between alerts in fast mode
         
         # Print startup banner (demo mode only)
         self.logger.startup_banner(
@@ -116,6 +130,11 @@ class PublicSafetyMonitoringSystem:
             frame_bgr, metadata = self.reader.read_next_frame()
             if frame_bgr is None:
                 break
+            
+            # Fast mode: skip frames for faster processing
+            self._frames_read += 1
+            if self.fast_mode and (self._frames_read % self.frame_skip != 0):
+                continue
             
             # Track FPS
             frame_time_end = time.time()
@@ -154,53 +173,74 @@ class PublicSafetyMonitoringSystem:
                 self.anomaly_detector.add_density_metrics(density_metrics)
             )
             
-            # Risk classification
+            # Risk classification using Day-1 Risk Reasoning Engine
             current_density = density_metrics.foreground_ratio * 100 if density_metrics else 0
             
             if motion_metrics is not None:
-                assessment = self.risk_classifier.classify(
-                    anomalies, motion_metrics, density_metrics,
-                    metadata.frame_number, metadata.timestamp_sec
+                # Use new Risk Reasoning Engine (Day-1 requirement)
+                decision = self.risk_engine.reason(
+                    motion_metrics=motion_metrics,
+                    density_metrics=density_metrics,
+                    anomalies=anomalies,
+                    frame_number=metadata.frame_number,
+                    timestamp_sec=metadata.timestamp_sec
                 )
                 
-                # Layer 1: Periodic status
+                # Get risk level as string for compatibility
+                risk_level_str = decision.risk_level.value
+                
+                # Layer 1: Periodic status (includes risk score now)
                 self.logger.status(SystemState(
                     timestamp_sec=metadata.timestamp_sec,
                     fps=self._current_fps,
                     density_percent=current_density,
-                    risk_level=assessment.risk_level,
-                    frame_number=metadata.frame_number
+                    risk_level=risk_level_str,
+                    frame_number=metadata.frame_number,
+                    risk_score=decision.risk_score  # Day-1: Include score
                 ))
                 
                 # Layer 2: Risk change events
-                if assessment.risk_level != self._last_risk_level:
-                    cause = assessment.explanation if assessment.explanation else "Multiple factors"
+                if risk_level_str != self._last_risk_level:
+                    # Use primary cause from structured reasoning
+                    cause = decision.primary_cause
                     self.logger.risk_change(
                         frame_number=metadata.frame_number,
                         old_level=self._last_risk_level,
-                        new_level=assessment.risk_level,
+                        new_level=risk_level_str,
                         cause=cause,
-                        metrics={"Density": f"{current_density:.0f}%"}
+                        metrics={
+                            "Density": f"{current_density:.0f}%",
+                            "Score": f"{decision.risk_score}",
+                            "Confidence": f"{decision.confidence:.2f}"
+                        }
                     )
                     
                     # Layer 3: Alerts (only for MEDIUM/HIGH)
-                    if assessment.risk_level in ["MEDIUM", "HIGH"]:
+                    # In fast mode, throttle alerts to reduce I/O overhead
+                    should_alert = (
+                        risk_level_str in ["MEDIUM", "HIGH"] and
+                        (metadata.timestamp_sec - self._last_alert_time >= self._min_alert_interval)
+                    )
+                    if should_alert:
                         recommendation = (
-                            "Continue close monitoring" if assessment.risk_level == "MEDIUM"
+                            "Continue close monitoring" if risk_level_str == "MEDIUM"
                             else "Immediate crowd intervention required"
                         )
                         self.logger.alert(
-                            risk_level=assessment.risk_level,
+                            risk_level=risk_level_str,
                             cause=cause,
                             recommendation=recommendation,
-                            timestamp_sec=metadata.timestamp_sec
+                            timestamp_sec=metadata.timestamp_sec,
+                            risk_score=decision.risk_score,
+                            confidence=decision.confidence
                         )
+                        self._last_alert_time = metadata.timestamp_sec
                     
-                    self._last_risk_level = assessment.risk_level
+                    self._last_risk_level = risk_level_str
                 
-                # Log to file (only for MEDIUM and HIGH risk)
-                if assessment.risk_level in ["MEDIUM", "HIGH"]:
-                    self.alert_logger.log_assessment(assessment)
+                # Log to file using new structured format (Day-1)
+                if risk_level_str in ["MEDIUM", "HIGH"]:
+                    self.alert_logger.log_decision(decision)
             
             # Update for next iteration
             self.previous_frame_gray = frame_gray
@@ -358,7 +398,7 @@ if __name__ == "__main__":
                 videos.extend(glob.glob(f"videos/{ext}"))
             return sorted(videos)
         
-        def print_menu(videos):
+        def print_menu(videos, fast_mode=False):
             print("  Available Videos:")
             print("  " + "-" * 40)
             for i, video in enumerate(videos, 1):
@@ -366,11 +406,15 @@ if __name__ == "__main__":
                 name = os.path.basename(video)
                 print(f"    [{i}] {name:<28} ({size_mb:.1f} MB)")
             print()
+            mode_indicator = "✓ ON" if fast_mode else "OFF"
+            print(f"    [F] Fast Mode [{mode_indicator}] — 3x faster processing")
             print(f"    [T] Run Test Mode")
             print(f"    [Q] Quit")
             print("  " + "-" * 40)
         
         # Interactive loop
+        fast_mode_enabled = False
+        
         while True:
             clear_screen()
             print_header()
@@ -389,7 +433,7 @@ if __name__ == "__main__":
                     break
                 continue
             
-            print_menu(videos)
+            print_menu(videos, fast_mode_enabled)
             
             try:
                 choice = input("\n  Select option: ").strip().upper()
@@ -400,6 +444,11 @@ if __name__ == "__main__":
             if choice == 'Q':
                 print("\n  Goodbye!\n")
                 break
+            elif choice == 'F':
+                fast_mode_enabled = not fast_mode_enabled
+                status = "ON" if fast_mode_enabled else "OFF"
+                print(f"\n  ⚡ Fast Mode: {status}")
+                time.sleep(0.5)
             elif choice == 'T':
                 clear_screen()
                 # Run test mode
@@ -410,12 +459,15 @@ if __name__ == "__main__":
                 idx = int(choice) - 1
                 if 0 <= idx < len(videos):
                     clear_screen()
+                    if fast_mode_enabled:
+                        print("  ⚡ FAST MODE ENABLED — Processing every 3rd frame\n")
                     try:
                         system = PublicSafetyMonitoringSystem(
                             video_path=videos[idx],
                             output_log="outputs/alerts.log",
                             json_output="outputs/alerts.json",
-                            mode=OutputMode.DEMO
+                            mode=OutputMode.DEMO,
+                            fast_mode=fast_mode_enabled
                         )
                         system.run()
                     except KeyboardInterrupt:

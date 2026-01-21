@@ -35,7 +35,8 @@ class OpticalFlowComputer:
         winsize: int = 15,
         iterations: int = 3,
         poly_n: int = 5,
-        poly_sigma: float = 1.2
+        poly_sigma: float = 1.2,
+        fast_mode: bool = False
     ):
         """
         Initialize Farneback optical flow computer.
@@ -47,18 +48,31 @@ class OpticalFlowComputer:
             iterations: Iterations per pyramid level
             poly_n: Polynomial expansion size (5 or 7)
             poly_sigma: Gaussian std dev for polynomial expansion
+            fast_mode: If True, use faster but less accurate parameters
         
         Notes on parameters:
         - pyr_scale=0.5, levels=3: Good balance of speed vs detail
         - winsize=15: Appropriate for crowd-scale motion
         - iterations=3: Sufficient convergence for real-time processing
         """
-        self.pyr_scale = pyr_scale
-        self.levels = levels
-        self.winsize = winsize
-        self.iterations = iterations
-        self.poly_n = poly_n
-        self.poly_sigma = poly_sigma
+        self.fast_mode = fast_mode
+        
+        if fast_mode:
+            # Faster parameters (~1.5x speedup)
+            self.pyr_scale = 0.5
+            self.levels = 2        # Reduced from 3
+            self.winsize = 10      # Reduced from 15
+            self.iterations = 2    # Reduced from 3
+            self.poly_n = 5
+            self.poly_sigma = 1.1
+        else:
+            # Normal parameters
+            self.pyr_scale = pyr_scale
+            self.levels = levels
+            self.winsize = winsize
+            self.iterations = iterations
+            self.poly_n = poly_n
+            self.poly_sigma = poly_sigma
     
     def compute(
         self,
